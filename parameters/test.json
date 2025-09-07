@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "orgPrefix": { "value": "org" },
+    "studentName": { "value": "elvishodzic" },
+    "environment": { "value": "test" },
+    "location": { "value": "westeurope" },
+    "tags": {
+      "value": {
+        "owner": "elvishodzic",
+        "environment": "test",
+        "costCenter": "EDU"
+      }
+    },
+    "storageKind": { "value": "StorageV2" },
+    "storageSku": { "value": "Standard_LRS" },
+    "appServicePlanSkuName": { "value": "B1" },
+    "appServicePlanSkuTier": { "value": "Basic" },
+    "enableKeyVault": { "value": false },
+    "keyVaultSkuName": { "value": "standard" },
+    "kvSecretName": { "value": "app-secret" },
+    "kvSecretValue": { "value": "" },
+    "enableAutoscale": { "value": false },
+    "autoscaleMinCapacity": { "value": 1 },
+    "autoscaleDefaultCapacity": { "value": 1 },
+    "autoscaleMaxCapacity": { "value": 1 }
+  }
+}

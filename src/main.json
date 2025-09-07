@@ -1,0 +1,437 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.37.4.10188",
+      "templateHash": "13893722923640706343"
+    }
+  },
+  "parameters": {
+    "orgPrefix": {
+      "type": "string"
+    },
+    "studentName": {
+      "type": "string"
+    },
+    "environment": {
+      "type": "string",
+      "allowedValues": [
+        "dev",
+        "test",
+        "prod"
+      ]
+    },
+    "location": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "object"
+    },
+    "storageKind": {
+      "type": "string"
+    },
+    "storageSku": {
+      "type": "string"
+    },
+    "appServicePlanSkuName": {
+      "type": "string"
+    },
+    "appServicePlanSkuTier": {
+      "type": "string"
+    },
+    "enableKeyVault": {
+      "type": "bool"
+    },
+    "keyVaultSkuName": {
+      "type": "string"
+    },
+    "kvSecretName": {
+      "type": "string"
+    },
+    "kvSecretValue": {
+      "type": "securestring"
+    },
+    "enableAutoscale": {
+      "type": "bool"
+    },
+    "autoscaleMinCapacity": {
+      "type": "int"
+    },
+    "autoscaleDefaultCapacity": {
+      "type": "int"
+    },
+    "autoscaleMaxCapacity": {
+      "type": "int"
+    }
+  },
+  "variables": {
+    "planName": "[format('asp-{0}-{1}', parameters('studentName'), parameters('environment'))]",
+    "webAppName": "[format('app-{0}-{1}', parameters('studentName'), parameters('environment'))]",
+    "storageNamePrefix": "[format('st{0}{1}', parameters('studentName'), parameters('environment'))]",
+    "commonTags": "[union(parameters('tags'), createObject('environment', parameters('environment')))]",
+    "autoscaleName": "[format('autoscale-{0}-{1}', parameters('studentName'), parameters('environment'))]"
+  },
+  "resources": [
+    {
+      "condition": "[parameters('enableKeyVault')]",
+      "type": "Microsoft.KeyVault/vaults",
+      "apiVersion": "2023-02-01",
+      "name": "[format('kv-{0}-{1}', parameters('studentName'), parameters('environment'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('commonTags')]",
+      "properties": {
+        "tenantId": "[tenant().tenantId]",
+        "sku": {
+          "family": "A",
+          "name": "[parameters('keyVaultSkuName')]"
+        },
+        "enableRbacAuthorization": false,
+        "enabledForTemplateDeployment": true,
+        "accessPolicies": [],
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "condition": "[parameters('enableKeyVault')]",
+      "type": "Microsoft.KeyVault/vaults/secrets",
+      "apiVersion": "2023-02-01",
+      "name": "[format('{0}/{1}', format('kv-{0}-{1}', parameters('studentName'), parameters('environment')), parameters('kvSecretName'))]",
+      "properties": {
+        "value": "[parameters('kvSecretValue')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.KeyVault/vaults', format('kv-{0}-{1}', parameters('studentName'), parameters('environment')))]"
+      ]
+    },
+    {
+      "condition": "[parameters('enableKeyVault')]",
+      "type": "Microsoft.KeyVault/vaults/accessPolicies",
+      "apiVersion": "2019-09-01",
+      "name": "[format('{0}/add', format('kv-{0}-{1}', parameters('studentName'), parameters('environment')))]",
+      "properties": {
+        "accessPolicies": [
+          {
+            "tenantId": "[tenant().tenantId]",
+            "objectId": "[reference(resourceId('Microsoft.Resources/deployments', format('app-{0}', parameters('environment'))), '2022-09-01').outputs.principalId.value]",
+            "permissions": {
+              "secrets": [
+                "get",
+                "list"
+              ]
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deployments', format('app-{0}', parameters('environment')))]",
+        "[resourceId('Microsoft.KeyVault/vaults', format('kv-{0}-{1}', parameters('studentName'), parameters('environment')))]",
+        "[resourceId('Microsoft.KeyVault/vaults/secrets', split(format('{0}/{1}', format('kv-{0}-{1}', parameters('studentName'), parameters('environment')), parameters('kvSecretName')), '/')[0], split(format('{0}/{1}', format('kv-{0}-{1}', parameters('studentName'), parameters('environment')), parameters('kvSecretName')), '/')[1])]"
+      ]
+    },
+    {
+      "condition": "[parameters('enableAutoscale')]",
+      "type": "Microsoft.Insights/autoscalesettings",
+      "apiVersion": "2015-04-01",
+      "name": "[variables('autoscaleName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('commonTags')]",
+      "properties": {
+        "name": "[variables('autoscaleName')]",
+        "enabled": true,
+        "targetResourceUri": "[reference(resourceId('Microsoft.Resources/deployments', format('app-{0}', parameters('environment'))), '2022-09-01').outputs.planId.value]",
+        "profiles": [
+          {
+            "name": "default",
+            "capacity": {
+              "minimum": "[string(parameters('autoscaleMinCapacity'))]",
+              "default": "[string(parameters('autoscaleDefaultCapacity'))]",
+              "maximum": "[string(parameters('autoscaleMaxCapacity'))]"
+            },
+            "rules": [
+              {
+                "metricTrigger": {
+                  "metricName": "CpuPercentage",
+                  "metricResourceUri": "[reference(resourceId('Microsoft.Resources/deployments', format('app-{0}', parameters('environment'))), '2022-09-01').outputs.planId.value]",
+                  "timeGrain": "PT1M",
+                  "statistic": "Average",
+                  "timeWindow": "PT10M",
+                  "timeAggregation": "Average",
+                  "operator": "GreaterThan",
+                  "threshold": 70
+                },
+                "scaleAction": {
+                  "direction": "Increase",
+                  "type": "ChangeCount",
+                  "value": "1",
+                  "cooldown": "PT5M"
+                }
+              },
+              {
+                "metricTrigger": {
+                  "metricName": "CpuPercentage",
+                  "metricResourceUri": "[reference(resourceId('Microsoft.Resources/deployments', format('app-{0}', parameters('environment'))), '2022-09-01').outputs.planId.value]",
+                  "timeGrain": "PT1M",
+                  "statistic": "Average",
+                  "timeWindow": "PT10M",
+                  "timeAggregation": "Average",
+                  "operator": "LessThan",
+                  "threshold": 30
+                },
+                "scaleAction": {
+                  "direction": "Decrease",
+                  "type": "ChangeCount",
+                  "value": "1",
+                  "cooldown": "PT5M"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deployments', format('app-{0}', parameters('environment')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2022-09-01",
+      "name": "[format('storage-{0}', parameters('environment'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "storageNamePrefix": {
+            "value": "[variables('storageNamePrefix')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "storageKind": {
+            "value": "[parameters('storageKind')]"
+          },
+          "storageSku": {
+            "value": "[parameters('storageSku')]"
+          },
+          "tags": {
+            "value": "[variables('commonTags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.37.4.10188",
+              "templateHash": "6474695565943019348"
+            }
+          },
+          "parameters": {
+            "storageNamePrefix": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "storageKind": {
+              "type": "string"
+            },
+            "storageSku": {
+              "type": "string"
+            },
+            "tags": {
+              "type": "object"
+            }
+          },
+          "variables": {
+            "basePrefix": "[toLower(parameters('storageNamePrefix'))]",
+            "alnumPrefix": "[replace(variables('basePrefix'), '[^a-z0-9]', '')]",
+            "safePrefix": "[take(variables('alnumPrefix'), 11)]",
+            "storageAccountName": "[format('{0}{1}', variables('safePrefix'), uniqueString(resourceGroup().id))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-01-01",
+              "name": "[variables('storageAccountName')]",
+              "location": "[parameters('location')]",
+              "sku": {
+                "name": "[parameters('storageSku')]"
+              },
+              "kind": "[parameters('storageKind')]",
+              "tags": "[parameters('tags')]"
+            }
+          ],
+          "outputs": {
+            "storageAccountName": {
+              "type": "string",
+              "value": "[variables('storageAccountName')]"
+            },
+            "storageAccountId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName'))]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2022-09-01",
+      "name": "[format('app-{0}', parameters('environment'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "planName": {
+            "value": "[variables('planName')]"
+          },
+          "webAppName": {
+            "value": "[variables('webAppName')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "skuName": {
+            "value": "[parameters('appServicePlanSkuName')]"
+          },
+          "skuTier": {
+            "value": "[parameters('appServicePlanSkuTier')]"
+          },
+          "tags": {
+            "value": "[variables('commonTags')]"
+          },
+          "httpsOnly": {
+            "value": true
+          },
+          "enableManagedIdentity": {
+            "value": "[parameters('enableKeyVault')]"
+          },
+          "enableKvReference": {
+            "value": "[parameters('enableKeyVault')]"
+          },
+          "kvVaultName": "[if(parameters('enableKeyVault'), createObject('value', format('kv-{0}-{1}', parameters('studentName'), parameters('environment'))), createObject('value', ''))]",
+          "kvSecretName": "[if(parameters('enableKeyVault'), createObject('value', parameters('kvSecretName')), createObject('value', ''))]"
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.37.4.10188",
+              "templateHash": "6061923838555012955"
+            }
+          },
+          "parameters": {
+            "planName": {
+              "type": "string"
+            },
+            "webAppName": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "skuName": {
+              "type": "string"
+            },
+            "skuTier": {
+              "type": "string"
+            },
+            "tags": {
+              "type": "object"
+            },
+            "httpsOnly": {
+              "type": "bool"
+            },
+            "enableManagedIdentity": {
+              "type": "bool"
+            },
+            "enableKvReference": {
+              "type": "bool"
+            },
+            "kvVaultName": {
+              "type": "string"
+            },
+            "kvSecretName": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "appSettings": "[if(parameters('enableKvReference'), createArray(createObject('name', 'MY_SECRET', 'value', format('@Microsoft.KeyVault(VaultName={0};SecretName={1})', parameters('kvVaultName'), parameters('kvSecretName')))), createArray())]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Web/serverfarms",
+              "apiVersion": "2023-01-01",
+              "name": "[parameters('planName')]",
+              "location": "[parameters('location')]",
+              "kind": "app",
+              "sku": {
+                "name": "[parameters('skuName')]",
+                "tier": "[parameters('skuTier')]",
+                "capacity": 1
+              },
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "type": "Microsoft.Web/sites",
+              "apiVersion": "2023-01-01",
+              "name": "[parameters('webAppName')]",
+              "location": "[parameters('location')]",
+              "kind": "app",
+              "identity": "[if(parameters('enableManagedIdentity'), createObject('type', 'SystemAssigned'), null())]",
+              "properties": {
+                "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', parameters('planName'))]",
+                "httpsOnly": "[parameters('httpsOnly')]",
+                "siteConfig": {
+                  "appSettings": "[variables('appSettings')]",
+                  "alwaysOn": "[not(equals(parameters('skuTier'), 'Free'))]"
+                }
+              },
+              "tags": "[parameters('tags')]",
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/serverfarms', parameters('planName'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "defaultHostName": {
+              "type": "string",
+              "value": "[format('https://{0}', reference(resourceId('Microsoft.Web/sites', parameters('webAppName')), '2023-01-01').defaultHostName)]"
+            },
+            "planId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Web/serverfarms', parameters('planName'))]"
+            },
+            "principalId": {
+              "type": "string",
+              "value": "[if(parameters('enableManagedIdentity'), reference(resourceId('Microsoft.Web/sites', parameters('webAppName')), '2023-01-01', 'full').identity.principalId, '')]"
+            },
+            "webAppName": {
+              "type": "string",
+              "value": "[parameters('webAppName')]"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "webAppUrl": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Resources/deployments', format('app-{0}', parameters('environment'))), '2022-09-01').outputs.defaultHostName.value]"
+    },
+    "storageAccountName": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Resources/deployments', format('storage-{0}', parameters('environment'))), '2022-09-01').outputs.storageAccountName.value]"
+    }
+  }
+}

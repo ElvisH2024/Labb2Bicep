@@ -1,0 +1,102 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.37.4.10188",
+      "templateHash": "6061923838555012955"
+    }
+  },
+  "parameters": {
+    "planName": {
+      "type": "string"
+    },
+    "webAppName": {
+      "type": "string"
+    },
+    "location": {
+      "type": "string"
+    },
+    "skuName": {
+      "type": "string"
+    },
+    "skuTier": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "object"
+    },
+    "httpsOnly": {
+      "type": "bool"
+    },
+    "enableManagedIdentity": {
+      "type": "bool"
+    },
+    "enableKvReference": {
+      "type": "bool"
+    },
+    "kvVaultName": {
+      "type": "string"
+    },
+    "kvSecretName": {
+      "type": "string"
+    }
+  },
+  "variables": {
+    "appSettings": "[if(parameters('enableKvReference'), createArray(createObject('name', 'MY_SECRET', 'value', format('@Microsoft.KeyVault(VaultName={0};SecretName={1})', parameters('kvVaultName'), parameters('kvSecretName')))), createArray())]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Web/serverfarms",
+      "apiVersion": "2023-01-01",
+      "name": "[parameters('planName')]",
+      "location": "[parameters('location')]",
+      "kind": "app",
+      "sku": {
+        "name": "[parameters('skuName')]",
+        "tier": "[parameters('skuTier')]",
+        "capacity": 1
+      },
+      "tags": "[parameters('tags')]"
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2023-01-01",
+      "name": "[parameters('webAppName')]",
+      "location": "[parameters('location')]",
+      "kind": "app",
+      "identity": "[if(parameters('enableManagedIdentity'), createObject('type', 'SystemAssigned'), null())]",
+      "properties": {
+        "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', parameters('planName'))]",
+        "httpsOnly": "[parameters('httpsOnly')]",
+        "siteConfig": {
+          "appSettings": "[variables('appSettings')]",
+          "alwaysOn": "[not(equals(parameters('skuTier'), 'Free'))]"
+        }
+      },
+      "tags": "[parameters('tags')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/serverfarms', parameters('planName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "defaultHostName": {
+      "type": "string",
+      "value": "[format('https://{0}', reference(resourceId('Microsoft.Web/sites', parameters('webAppName')), '2023-01-01').defaultHostName)]"
+    },
+    "planId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Web/serverfarms', parameters('planName'))]"
+    },
+    "principalId": {
+      "type": "string",
+      "value": "[if(parameters('enableManagedIdentity'), reference(resourceId('Microsoft.Web/sites', parameters('webAppName')), '2023-01-01', 'full').identity.principalId, '')]"
+    },
+    "webAppName": {
+      "type": "string",
+      "value": "[parameters('webAppName')]"
+    }
+  }
+}
